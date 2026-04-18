@@ -83,35 +83,38 @@ const Visualizer = (() => {
     _prevLocals = { ...locals, ...globals };
   }
 
-  // ── Arrays ─────────────────────────────────────────────────
+  // ── Collections (lists, tuples, dicts, sets) ───────────────
   function renderArrays(step) {
     const allVars = { ...step.globals, ...step.locals };
-    const lists = Object.entries(allVars).filter(
-      ([, v]) => v && (v.__type === 'list' || v.__type === 'tuple')
+    const collections = Object.entries(allVars).filter(
+      ([, v]) => v && (v.__type === 'list' || v.__type === 'tuple' ||
+                        v.__type === 'dict' || v.__type === 'set')
     );
 
-    if (lists.length === 0) {
+    if (collections.length === 0) {
       arraysPanel.innerHTML = emptyState(
         '<rect x="3" y="8" width="18" height="8" rx="1"/><line x1="9" y1="8" x2="9" y2="16"/><line x1="15" y1="8" x2="15" y2="16"/>',
-        'No lists or arrays found'
+        'No collections (list, tuple, dict, set) found'
       );
       return;
     }
 
-    arraysPanel.innerHTML = lists.map(([name, val]) => {
-      const items = (val.value || []).filter(v => v.__type === 'int' || v.__type === 'float');
-      if (items.length === 0) {
-        // Render as boxes for non-numeric lists
-        return renderBoxArray(name, val.value || []);
+    arraysPanel.innerHTML = collections.map(([name, val]) => {
+      if (val.__type === 'dict') return renderDictViz(name, val);
+      if (val.__type === 'set')  return renderSetViz(name, val);
+      // list / tuple
+      const numericItems = (val.value || []).filter(v => v.__type === 'int' || v.__type === 'float');
+      if (numericItems.length > 0 && numericItems.length === (val.value || []).length) {
+        return renderBarArray(name, numericItems);
       }
-      return renderBarArray(name, items);
+      return renderBoxArray(name, val.value || [], val.__type);
     }).join('');
   }
 
   function renderBarArray(name, items) {
     const values = items.map(v => Number(v.value));
     const max = Math.max(...values, 1);
-    const bars = values.map((v, i) => {
+    const bars = values.map((v) => {
       const pct = Math.max(4, (v / max) * 88);
       return `
         <div class="array-bar-wrap">
@@ -126,7 +129,8 @@ const Visualizer = (() => {
       </div>`;
   }
 
-  function renderBoxArray(name, items) {
+  function renderBoxArray(name, items, typeName) {
+    const typeLabel = typeName === 'tuple' ? 'tuple' : 'list';
     const boxes = items.map((v, i) => {
       const display = formatValue(v);
       return `
@@ -137,8 +141,66 @@ const Visualizer = (() => {
     }).join('');
     return `
       <div class="array-block">
-        <div class="array-label">${escHtml(name)}</div>
+        <div class="array-label">${escHtml(name)}<span class="coll-type-badge" style="margin-left:8px;font-size:9px;padding:2px 6px;border-radius:20px;background:rgba(168,85,247,0.15);border:1px solid rgba(168,85,247,0.3);color:var(--purple);font-weight:700;">${typeLabel}</span></div>
         <div class="array-boxes">${boxes}</div>
+      </div>`;
+  }
+
+  // ── Dict visualization ─────────────────────────────────────
+  function renderDictViz(name, val) {
+    const entries = Object.entries(val.value || {});
+    const shown   = entries.slice(0, 30);    // cap at 30 rows for readability
+    const extra   = val.length - shown.length;
+
+    const rows = shown.map(([k, v]) => {
+      const keyDisplay = escHtml(k);
+      const valDisplay = escHtml(formatValue(v));
+      const typeClass  = `type-${v ? (v.__type || 'other') : 'other'}`;
+      return `
+        <div class="dict-row">
+          <div class="dict-key">${keyDisplay}</div>
+          <div class="dict-arrow">→</div>
+          <div class="dict-val"><span class="val-type type-badge ${typeClass}">${v ? v.__type : ''}</span>${valDisplay}</div>
+        </div>`;
+    }).join('');
+
+    const overflow = extra > 0
+      ? `<div class="dict-overflow">… and ${extra} more entr${extra === 1 ? 'y' : 'ies'}</div>`
+      : '';
+
+    return `
+      <div class="dict-block">
+        <div class="dict-label">
+          ${escHtml(name)}
+          <span class="coll-type-badge">dict</span>
+          <span class="dict-size-hint">${val.length} key${val.length !== 1 ? 's' : ''}</span>
+        </div>
+        <div class="dict-rows">${rows}${overflow}</div>
+      </div>`;
+  }
+
+  // ── Set visualization ──────────────────────────────────────
+  function renderSetViz(name, val) {
+    const items = val.value || [];
+    const shown = items.slice(0, 40);
+    const extra = val.length - shown.length;
+
+    const chips = shown.length === 0
+      ? '<span class="set-empty-chip">empty set</span>'
+      : shown.map(v => `<div class="set-chip">${escHtml(formatValue(v))}</div>`).join('');
+
+    const overflow = extra > 0
+      ? `<div class="set-chip" style="background:transparent;border-style:dashed;color:var(--text-3);">+${extra} more</div>`
+      : '';
+
+    return `
+      <div class="set-block">
+        <div class="set-label">
+          ${escHtml(name)}
+          <span class="coll-type-badge">set</span>
+          <span class="set-size-hint">${val.length} element${val.length !== 1 ? 's' : ''}</span>
+        </div>
+        <div class="set-chips">${chips}${overflow}</div>
       </div>`;
   }
 
@@ -197,7 +259,7 @@ const Visualizer = (() => {
     );
     arraysPanel.innerHTML = emptyState(
       '<rect x="3" y="8" width="18" height="8" rx="1"/><line x1="9" y1="8" x2="9" y2="16"/><line x1="15" y1="8" x2="15" y2="16"/>',
-      'Lists and arrays will appear here'
+      'Collections (list, tuple, dict, set) will appear here'
     );
     callstackPanel.innerHTML = emptyState(
       '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/>',

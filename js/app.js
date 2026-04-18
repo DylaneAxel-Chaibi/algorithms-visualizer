@@ -275,10 +275,11 @@
   // ── Smart tab switching ───────────────────────────────────
   function switchToRelevantTab(firstStep) {
     const allVars = { ...firstStep.globals, ...firstStep.locals };
-    const hasLists = Object.values(allVars).some(
-      v => v && (v.__type === 'list' || v.__type === 'tuple')
+    const hasCollections = Object.values(allVars).some(
+      v => v && (v.__type === 'list' || v.__type === 'tuple' ||
+                 v.__type === 'dict' || v.__type === 'set')
     );
-    if (hasLists) {
+    if (hasCollections) {
       const arrTab = document.querySelector('[data-tab="arrays"]');
       if (arrTab) arrTab.click();
     }
